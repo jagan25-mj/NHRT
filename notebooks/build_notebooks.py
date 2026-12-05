@@ -178,6 +178,13 @@ print(f"notebook wall time: {(time.time() - NOTEBOOK_START) / 3600:.2f} h")
 if __name__ == "__main__":
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle")
     os.makedirs(out, exist_ok=True)
+    smoke = dict(id=0, name="smoke_test", mode="lora", rank=8, targets=None, hours=0.2, trainable=566_274)
+    nb = notebook(smoke)
+    nb["cells"][1]["source"] = [l.replace('EXTRA_ARGS  = "--train_io"', 'EXTRA_ARGS  = "--train_io --log_every 20 --eval_every 200"')
+                                for l in nb["cells"][1]["source"]]
+    nb["cells"][0]["source"].insert(1, "\n**Smoke test:** 12 minutes of training to check the pipeline and measure s/step on a T4 before the long runs.\n")
+    with open(os.path.join(out, "00_smoke_test.ipynb"), "w") as f:
+        json.dump(nb, f, indent=1)
     for c in CONFIGS:
         path = os.path.join(out, f"{c['id']:02d}_{c['name']}.ipynb")
         with open(path, "w") as f:
