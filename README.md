@@ -1,3 +1,30 @@
+# NHRT: LoRA fine-tuning of HRM on 6x6 Sudoku
+
+This fork fine-tunes the pretrained HRM (ACT, 27.3M parameters, `sapientinc/HRM-checkpoint-sudoku-extreme`)
+on 6x6 Sudoku with LoRA, on a single Kaggle T4.
+
+* `lora_hrm.py`: one script for data, base-checkpoint loading, frozen-base evaluation, LoRA / full fine-tuning
+  under a wall-clock budget, and final evaluation (cell, blank-cell, puzzle with 95% CI, Q-halt, ACT halting).
+* `notebooks/kaggle/`: 8 ready-to-run Kaggle notebooks (regenerate with `python notebooks/build_notebooks.py`).
+* `notebooks/collect_results.py`: merges the 8 `results.json` files into one table.
+* `notebooks/paper_runs/`: the two notebooks behind the paper's current numbers (scratch HRB, ACT-2 LoRA).
+* `pretrain.py` + `config/arch/hrm_hrb_v1.yaml`: the scratch HRB baseline.
+
+| # | Configuration | Trainable params | % of base | Training budget | Est. steps |
+|---|---|---|---|---|---|
+| 1 | LoRA rank 4, alpha 8, attention only (qkv, o), + embed/head | 107,522 | 0.39% | 1.5 h | ~2,454 |
+| 2 | LoRA rank 8, alpha 16, attention only (qkv, o), + embed/head | 205,826 | 0.75% | 2.5 h | ~4,090 |
+| 3 | LoRA rank 8, alpha 16, all four projections, + embed/head | 566,274 | 2.08% | 3.75 h | ~6,136 |
+| 4 | LoRA rank 16, alpha 32, all four projections, + embed/head | 1,123,330 | 4.12% | 5 h | ~8,181 |
+| 5 | LoRA rank 32, alpha 64, all four projections, + embed/head | 2,237,442 | 8.20% | 6.5 h | ~10,636 |
+| 6 | LoRA rank 64, alpha 128, all four projections, + embed/head | 4,465,666 | 16.37% | 8 h | ~13,090 |
+| 7 | LoRA rank 128, alpha 256, all four projections, + embed/head | 8,922,114 | 32.72% | 9.5 h | ~15,545 |
+| 8 | Full fine-tuning (all weights trainable, upper bound) | 27,272,194 | 100.00% | 10.75 h | ~17,590 |
+
+Quick local run: `python lora_hrm.py --run_name lora_r8_all --rank 8 --train_io --lr 3e-4 --weight_decay 0.1 --train_hours 3.75`
+
+---
+
 # Hierarchical Reasoning Model
 
 ![](./assets/hrm.png)
@@ -100,9 +127,8 @@ Experiments below assume an 8-GPU setup.
 git submodule update --init --recursive
 
 # ARC-1
-python dataset/build_arc_dataset.py  # ARC offical + ConceptARC, 960 examples
+# ARC builders were removed from this fork; see the upstream HRM repo
 # ARC-2
-python dataset/build_arc_dataset.py --dataset-dirs dataset/raw-data/ARC-AGI-2/data --output-dir data/arc-2-aug-1000  # ARC-2 official, 1120 examples
 
 # Sudoku-Extreme
 python dataset/build_sudoku_dataset.py  # Full version
