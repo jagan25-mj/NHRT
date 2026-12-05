@@ -93,14 +93,16 @@ EXTRA_ARGS  = "{HPARAMS[c['mode']]['extra']}"  # paper recipe instead: "--no_aug
         code(f"""
 import os, subprocess, sys, time
 NOTEBOOK_START = time.time()
-os.chdir("/kaggle/working")
+# Works on Kaggle (/kaggle/working), Google Colab (/content) or any Linux machine with a GPU
+WORK = "/kaggle/working" if os.path.isdir("/kaggle/working") else ("/content" if os.path.isdir("/content") else os.getcwd())
+os.chdir(WORK)
 if not os.path.exists("NHRT/lora_hrm.py"):
     subprocess.run(["rm", "-rf", "NHRT"])
     subprocess.run(["git", "clone", "--depth", "1", "-b", REPO_BRANCH, "{REPO}", "NHRT"], check=True)
     if not os.path.exists("NHRT/lora_hrm.py"):  # PR not merged yet: use the PR branch
         subprocess.run(["rm", "-rf", "NHRT"])
         subprocess.run(["git", "clone", "--depth", "1", "-b", "kaggle-lora-sweep", "{REPO}", "NHRT"], check=True)
-os.chdir("/kaggle/working/NHRT")
+os.chdir(f"{{WORK}}/NHRT")
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "einops", "pydantic", "huggingface_hub", "pyyaml"], check=True)
 import torch
 print(torch.__version__, torch.cuda.get_device_name(0) if torch.cuda.is_available() else "NO GPU: enable the T4 accelerator")
@@ -109,15 +111,15 @@ print(torch.__version__, torch.cuda.get_device_name(0) if torch.cuda.is_availabl
 targets = " ".join(TARGETS)
 lora_args = f"--rank {RANK} --targets {targets}" if MODE == "lora" else ""
 cmd = (f"python -u lora_hrm.py --run_name {RUN_NAME} --mode {MODE} {lora_args} "
-       f"--train_hours {TRAIN_HOURS} --lr {LR} --weight_decay {WEIGHT_DECAY} --seed {SEED} --out_dir /kaggle/working/outputs "
-       f"--cache_dir /kaggle/working/checkpoints {EXTRA_ARGS}")
+       f"--train_hours {TRAIN_HOURS} --lr {LR} --weight_decay {WEIGHT_DECAY} --seed {SEED} --out_dir {WORK}/outputs "
+       f"--cache_dir {WORK}/checkpoints {EXTRA_ARGS}")
 print(cmd)
 !{cmd}
 """),
         md("## Results"),
         code("""
 import json
-R = json.load(open(f"/kaggle/working/outputs/{RUN_NAME}/results.json"))
+R = json.load(open(f"{WORK}/outputs/{RUN_NAME}/results.json"))
 p, t = R["params"], R["training"]
 print(f"{RUN_NAME}: {p['trainable']:,} trainable ({p['trainable_pct']:.2f}%), {t['steps']:,} steps, "
       f"{t['hours']:.2f} h training ({t['sec_per_step']:.2f} s/step, stop: {t['stop_reason']}), {R['total_hours']:.2f} h total")
@@ -139,13 +141,13 @@ if curve:
     ax[1].plot(s, [c["puzzle_acc"] for c in curve], label="puzzle"); ax[1].plot(s, [c["q_halt_acc"] for c in curve], label="Q-halt")
     for a in ax: a.set_xlabel("step"); a.set_ylabel("%"); a.legend(); a.grid(alpha=.3)
     fig.suptitle(RUN_NAME); plt.tight_layout()
-    plt.savefig(f"/kaggle/working/outputs/{RUN_NAME}/curve.png", dpi=150); plt.show()
+    plt.savefig(f"{WORK}/outputs/{RUN_NAME}/curve.png", dpi=150); plt.show()
 """),
         code("""
 # McNemar exact test: does fine-tuning solve different puzzles than the frozen base? (1,000-puzzle test set)
 import numpy as np
 from scipy.stats import binomtest
-P = np.load(f"/kaggle/working/outputs/{RUN_NAME}/per_puzzle_solved.npz")
+P = np.load(f"{WORK}/outputs/{RUN_NAME}/per_puzzle_solved.npz")
 if "frozen_base_test1000" in P:
     a, b = P["frozen_base_test1000"].astype(bool), P["finetuned_test1000"].astype(bool)
     n01, n10 = int((~a & b).sum()), int((a & ~b).sum())
@@ -162,7 +164,7 @@ row = dict(run=RUN_NAME, trainable=p["trainable"], trainable_pct=round(p["traina
            base_cell=round(v.get("cell_acc", float("nan")), 2), base_puzzle=round(v.get("puzzle_acc", float("nan")), 2),
            cell=round(f["cell_acc"], 2), blank_cell=round(f["blank_cell_acc"], 2), puzzle=round(f["puzzle_acc"], 2),
            q_halt=round(f["q_halt_acc"], 2), test1000_puzzle=round(te.get("puzzle_acc", float("nan")), 2))
-with open(f"/kaggle/working/outputs/{RUN_NAME}/summary.csv", "w", newline="") as fh:
+with open(f"{WORK}/outputs/{RUN_NAME}/summary.csv", "w", newline="") as fh:
     w = csv.DictWriter(fh, fieldnames=list(row)); w.writeheader(); w.writerow(row)
 print(row)
 print(f"notebook wall time: {(time.time() - NOTEBOOK_START) / 3600:.2f} h")
