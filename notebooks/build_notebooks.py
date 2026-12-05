@@ -94,8 +94,12 @@ EXTRA_ARGS  = "{HPARAMS[c['mode']]['extra']}"  # paper recipe instead: "--no_aug
 import os, subprocess, sys, time
 NOTEBOOK_START = time.time()
 os.chdir("/kaggle/working")
-if not os.path.exists("NHRT"):
+if not os.path.exists("NHRT/lora_hrm.py"):
+    subprocess.run(["rm", "-rf", "NHRT"])
     subprocess.run(["git", "clone", "--depth", "1", "-b", REPO_BRANCH, "{REPO}", "NHRT"], check=True)
+    if not os.path.exists("NHRT/lora_hrm.py"):  # PR not merged yet: use the PR branch
+        subprocess.run(["rm", "-rf", "NHRT"])
+        subprocess.run(["git", "clone", "--depth", "1", "-b", "kaggle-lora-sweep", "{REPO}", "NHRT"], check=True)
 os.chdir("/kaggle/working/NHRT")
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "einops", "pydantic", "huggingface_hub", "pyyaml"], check=True)
 import torch
