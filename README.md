@@ -23,6 +23,19 @@ on 6x6 Sudoku with LoRA, on a single Kaggle T4.
 
 Quick local run: `python lora_hrm.py --run_name lora_r8_all --rank 8 --train_io --lr 3e-4 --weight_decay 0.1 --train_hours 3.75`
 
+## Robot path planning on occupancy maps (journal extension)
+
+Adapts the public HRM maze checkpoint to shortest-path planning on 30x30 occupancy maps, in simulation.
+Training maps come from city streets and rooms (Moving AI benchmark) and generated warehouses. Game maps, mazes and
+random obstacles are kept for testing on unseen map types. No source map is shared between splits.
+
+* `planning/maps.py`: map download, cropping, splits, and labels that mark every cell on a shortest path.
+* `planning/run.py`: train and evaluate one configuration (LoRA, full fine-tuning, HRM from scratch, U-Net, VIN).
+* `planning/search.py`: A*, and search inside the predicted corridor with an A* fallback.
+* `planning/cost.py`: latency, memory and power on the host it runs on.
+* `notebooks/kaggle_planning/`: Kaggle notebooks (regenerate with `python notebooks/build_planning_notebooks.py`).
+* `tests/test_planning.py`: offline tests, `python -m pytest tests/test_planning.py`.
+
 ---
 
 # Hierarchical Reasoning Model
