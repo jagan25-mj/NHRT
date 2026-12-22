@@ -1,10 +1,15 @@
 """Generate the path-planning notebooks in notebooks/kaggle_planning/.
 
 Run:  python notebooks/build_planning_notebooks.py
+      python notebooks/build_planning_notebooks.py --standalone DIR   (code packed inside, no GitHub clone)
 Kaggle's "GPU T4 x2" session has two GPUs, so every notebook runs two queues of experiments side by side.
 """
+import argparse
+import base64
+import io
 import json
 import os
+import zipfile
 
 REPO = "https://github.com/jagan25-mj/NHRT.git"
 BRANCH = "claude/project-thread-kwcadm"  # falls back to main once this branch is merged and deleted
@@ -61,6 +66,7 @@ if not os.path.exists("NHRT"):
 os.chdir("/kaggle/working/NHRT")
 print("commit", subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "einops", "pydantic", "huggingface_hub", "pyyaml"], check=True)
+sys.path.insert(0, os.getcwd())
 import torch
 GPUS = torch.cuda.device_count()
 print("torch", torch.__version__, "| GPUs:", [torch.cuda.get_device_name(i) for i in range(GPUS)])
@@ -177,7 +183,29 @@ print(sorted(os.listdir(OUT)))
 '''
 
 
-def notebook(nb):
+def packed_code():
+    """The Python files the notebooks need, as a base64 zip."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    files = ["lora_hrm.py"] + [os.path.join(d, f) for d in ("planning", "models", "models/hrm")
+                               for f in sorted(os.listdir(os.path.join(root, d))) if f.endswith(".py")]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            z.write(os.path.join(root, f), f)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def standalone_setup():
+    start, end = SETUP.index('if not os.path.exists("NHRT")'), SETUP.index("subprocess.run([sys.executable")
+    unpack = f'''import base64, io, zipfile
+CODE = "{packed_code()}"  # zip of lora_hrm.py, models/ and planning/ from the NHRT repository
+zipfile.ZipFile(io.BytesIO(base64.b64decode(CODE))).extractall("NHRT")
+os.chdir("/kaggle/working/NHRT")
+'''
+    return SETUP[:start] + unpack + SETUP[end:]
+
+
+def notebook(nb, setup=SETUP):
     runs = [r.split("--run_name ")[1].split()[0] for q in nb["queues"] or [] for r in q]
     intro = f"""
 # NHRT path planning {nb['file'][:2]}: {nb['title']}
@@ -189,7 +217,7 @@ Adapts the public HRM maze checkpoint (27.3M parameters) to robot path planning 
 - **Settings:** Accelerator **GPU T4 x2**, Internet **on**, then **Save Version > Save & Run All (Commit)**
 - **Session time:** about {nb['hours']:g} h. Results land in `/kaggle/working/outputs/`
 """
-    cells = [cell("markdown", intro), cell("code", SETUP), cell("code", DATA), cell("code", SHOW)]
+    cells = [cell("markdown", intro), cell("code", setup), cell("code", DATA), cell("code", SHOW)]
     cells += [cell("code", COST)] if nb["queues"] is None else [cell("code", run_cell(nb["queues"])), cell("code", TABLE)]
     cells.append(cell("code", FINISH))
     return {"cells": cells, "metadata": {
@@ -200,10 +228,14 @@ Adapts the public HRM maze checkpoint (27.3M parameters) to robot path planning 
 
 
 if __name__ == "__main__":
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_planning")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--standalone", metavar="DIR", help="write notebooks with the code packed inside to DIR")
+    args = ap.parse_args()
+    out = args.standalone or os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_planning")
+    setup = standalone_setup() if args.standalone else SETUP
     os.makedirs(out, exist_ok=True)
     for nb in NOTEBOOKS:
         with open(os.path.join(out, nb["file"] + ".ipynb"), "w") as f:
-            json.dump(notebook(nb), f, indent=1)
+            json.dump(notebook(nb, setup), f, indent=1)
         print(f"{nb['file']:<16}{nb['hours']:>5} h  {nb['title']}")
     print("total session hours:", sum(n["hours"] for n in NOTEBOOKS))
