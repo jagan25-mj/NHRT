@@ -48,6 +48,9 @@ NOTEBOOKS = [
     dict(file="08_cost", title="Inference cost on the Kaggle host", hours=0.5, queues=None),
     dict(file="09_average", title="LoRA and full fine-tuning with weight averaging, seed 0", hours=5,
          queues=[[lora(16, 0, "--ema 0.999", "_ema")], [full(0, "--ema 0.999", "full_ema")]]),
+    dict(file="10_control", title="Full fine-tuning with LoRA's weight decay and learning rate, seed 0", hours=5,
+         queues=[[full(0, "--weight_decay 0.1", "full_wd01")],
+                 [full(0, "--weight_decay 0.1 --lr 3e-4", "full_wd01_lr3e4")]]),
 ]
 
 
