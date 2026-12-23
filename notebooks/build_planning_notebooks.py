@@ -186,6 +186,15 @@ FINISH = '''
 subprocess.run(["rm", "-rf", "/kaggle/working/NHRT"])
 print(f"notebook wall time {(time.time() - T0) / 3600:.2f} h")
 print(sorted(os.listdir(OUT)))
+# One small file with all results. Model weights (.pt) are left out.
+import zipfile
+pack = f"/kaggle/working/results_{NAMES[0]}.zip" if "NAMES" in globals() else "/kaggle/working/results_cost.zip"
+with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+    for folder, _, files in os.walk(OUT):
+        for f in files:
+            if not f.endswith((".pt", ".tmp")):
+                z.write(os.path.join(folder, f), os.path.relpath(os.path.join(folder, f), OUT))
+print("send back:", pack, f"{os.path.getsize(pack) / 1e6:.1f} MB")
 '''
 
 
