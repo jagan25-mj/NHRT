@@ -2,6 +2,7 @@
 
 Run:  python notebooks/build_planning_notebooks.py
       python notebooks/build_planning_notebooks.py --standalone DIR   (code packed inside, no GitHub clone)
+      python notebooks/build_planning_notebooks.py --colab [04_rank ...]   (Google Colab, one T4, survives disconnects)
 Kaggle's "GPU T4 x2" session has two GPUs, so every notebook runs two queues of experiments side by side.
 """
 import argparse
@@ -183,6 +184,52 @@ print(sorted(os.listdir(OUT)))
 '''
 
 
+def colab_setup():
+    """Setup for Colab: one GPU, a fresh machine every session, results kept on Google Drive."""
+    code = SETUP.replace("/kaggle/working/outputs", "/content/drive/MyDrive/nhrt-planning/outputs")
+    code = code.replace("/kaggle/working", "/content").replace("/kaggle/temp", "/content/temp")
+    mount = 'from google.colab import drive\ndrive.mount("/content/drive")\n'
+    return mount + code.replace("Turn on the GPU: Settings > Accelerator > GPU T4 x2", "Turn on the GPU: Runtime > Change runtime type > T4 GPU")
+
+
+COLAB_RUN = """
+# Runs one experiment after another. Finished runs are skipped and a half-finished run continues from its last saved state.
+RUNS = {runs}
+NAMES = [r.split("--run_name ")[1].split()[0] for r in RUNS]
+for n, r in zip(NAMES, RUNS):
+    if os.path.exists(f"{{OUT}}/{{n}}/results.json"):
+        print("already finished:", n)
+        continue
+    cmd = f"set -o pipefail; python -u -m planning.run {{r}} --resume {{PATHS}} --out_dir {{OUT}} 2>&1 | tee -a {{OUT}}/{{n}}.log"
+    p = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        print(f"{{(time.time() - T0) / 3600:5.2f}}h {{n}}: {{line}}", end="", flush=True)
+    print("exit code", p.wait())
+missing = [n for n in NAMES if not os.path.exists(f"{{OUT}}/{{n}}/results.json")]
+print("finished runs:", [n for n in NAMES if n not in missing], "| not finished:", missing)
+"""
+
+
+def colab_notebook(nb):
+    runs = [r for q in nb["queues"] or [] for r in q]
+    intro = f"""
+# NHRT path planning {nb['file'][:2]} on Google Colab: {nb['title'].replace('Kaggle', 'Colab')}
+
+Same code, data and training time per run as the Kaggle notebooks. Colab gives one T4, so runs go one after another.
+
+- **Settings:** Runtime > Change runtime type > **T4 GPU**, then Runtime > **Run all**, and allow Google Drive when asked
+- **Session time:** about {5 * len(runs) or 0.5:g} h. Results land in Google Drive under `nhrt-planning/outputs`
+"""
+    if runs:
+        intro += "- **After a disconnect:** press Run all again. The run continues and loses about 10 to 15 minutes at most\n"
+    cells = [cell("markdown", intro), cell("code", colab_setup()), cell("code", DATA.replace(", before the two GPU queues start", ""))]
+    cells += [cell("code", COLAB_RUN.format(runs=json.dumps(runs, indent=4))), cell("code", TABLE)] if runs else [cell("code", COST)]
+    return {"cells": cells, "metadata": {
+        "accelerator": "GPU", "colab": {"provenance": [], "gpuType": "T4"},
+        "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}},
+        "nbformat": 4, "nbformat_minor": 0}
+
+
 def packed_code():
     """The Python files the notebooks need, as a base64 zip."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -230,7 +277,17 @@ Adapts the public HRM maze checkpoint (27.3M parameters) to robot path planning 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--standalone", metavar="DIR", help="write notebooks with the code packed inside to DIR")
+    ap.add_argument("--colab", nargs="*", metavar="NAME", help="write notebooks/colab_planning/ for these notebooks")
     args = ap.parse_args()
+    if args.colab is not None:
+        out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "colab_planning")
+        os.makedirs(out, exist_ok=True)
+        for nb in NOTEBOOKS:
+            if nb["file"] in (args.colab or ["04_rank", "05_ablation", "07_data", "08_cost"]):
+                with open(os.path.join(out, nb["file"] + "_colab.ipynb"), "w") as f:
+                    json.dump(colab_notebook(nb), f, indent=1)
+                print("colab_planning/" + nb["file"] + "_colab.ipynb")
+        raise SystemExit
     out = args.standalone or os.path.join(os.path.dirname(os.path.abspath(__file__)), "kaggle_planning")
     setup = standalone_setup() if args.standalone else SETUP
     os.makedirs(out, exist_ok=True)

@@ -263,6 +263,12 @@ def trainable_state(model: nn.Module) -> Dict[str, torch.Tensor]:
     return {k: v.detach().cpu().clone() for k, v in model.state_dict().items() if k in keep or k not in frozen}
 
 
+def save_state(path: str, **state):
+    """Write the training state in one step, so an interrupted session never leaves a half-written file."""
+    torch.save(state, path + ".tmp")
+    os.replace(path + ".tmp", path)
+
+
 def run(args) -> dict:
     t_start = time.time()
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
@@ -328,12 +334,24 @@ def run(args) -> dict:
     curve, carry, step, eval_time, best = [], None, 0, 0.0, (-1.0,)
     log = dict(loss=0.0, good=0.0, k=0)
     best_path = os.path.join(out_dir, "best.pt")
-    t_train = time.time()
+    last_path, spent, sessions = os.path.join(out_dir, "last.pt"), 0.0, 1
+    if args.resume and os.path.exists(last_path):
+        # Weights, optimiser, data order and time spent carry on. Half-finished reasoning (the ACT carry) restarts.
+        old = torch.load(last_path, map_location="cpu", weights_only=True)
+        _, unexpected = model.load_state_dict(old["model"], strict=False)
+        assert not unexpected, unexpected
+        opt.load_state_dict(old["opt"]); scaler.load_state_dict(old["scaler"])
+        stream.gen.set_state(old["gen"]); stream.order = old["order"].to(device)
+        step, spent, sessions = old["step"], old["spent"], old["sessions"] + 1
+        curve, best = old["curve"], tuple(old["best"])
+        print(f"[resume] session {sessions} from step {step}, {spent / 3600:.2f} h already trained", flush=True)
+    t_train = time.time() - spent
+    saved_at = time.time()
     while True:
         elapsed = time.time() - t_train - eval_time
         progress = max(step / args.max_steps, elapsed / budget)
         done = progress >= 1.0
-        if done or (step and step % args.eval_every == 0):
+        if (done or (step and step % args.eval_every == 0)) and not (curve and curve[-1]["step"] == step):
             t0 = time.time()
             m = summarise(evaluate(model, val, device, args.eval_batch_size), val)
             curve.append(dict(step=step, hours=elapsed / 3600, **{k: v for k, v in m.items()}))
@@ -344,6 +362,13 @@ def run(args) -> dict:
             print(f"[val step {step}] {fmt(m)}", flush=True)
             model.train()
             eval_time += time.time() - t0
+        if args.resume and (done or time.time() - saved_at > 60 * args.save_minutes):
+            t0 = time.time()
+            save_state(last_path, model=trainable_state(model), opt=opt.state_dict(), scaler=scaler.state_dict(),
+                       gen=stream.gen.get_state(), order=stream.order.cpu(), step=step, spent=elapsed,
+                       sessions=sessions, curve=curve, best=list(best))
+            saved_at = time.time()
+            eval_time += saved_at - t0
         if done:
             break
         model.train()
@@ -377,7 +402,7 @@ def run(args) -> dict:
                 raise RuntimeError("training diverged: the loss is not finite")
             log = dict(loss=0.0, good=0.0, k=0)
     train_s = time.time() - t_train - eval_time
-    results["training"] = dict(steps=step, hours=train_s / 3600, sec_per_step=train_s / max(1, step),
+    results["training"] = dict(steps=step, sessions=sessions, hours=train_s / 3600, sec_per_step=train_s / max(1, step),
                                stop="max_steps" if step >= args.max_steps else "time_budget", curve=curve,
                                peak_gpu_gb=torch.cuda.max_memory_allocated() / 2 ** 30 if device == "cuda" else None)
 
@@ -418,6 +443,8 @@ def parse_args(argv=None):
     p.add_argument("--no_augment", action="store_true")
     p.add_argument("--train_hours", type=float, default=4.0)
     p.add_argument("--max_steps", type=int, default=10 ** 9)
+    p.add_argument("--resume", action="store_true", help="save the training state regularly and continue from it if present")
+    p.add_argument("--save_minutes", type=float, default=10.0, help="minutes between saved states with --resume")
     p.add_argument("--batch_size", type=int, default=32)
     p.add_argument("--eval_batch_size", type=int, default=100)
     p.add_argument("--lr", type=float, default=3e-4)

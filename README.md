@@ -34,6 +34,7 @@ random obstacles are kept for testing on unseen map types. No source map is shar
 * `planning/search.py`: A*, and search inside the predicted corridor with an A* fallback.
 * `planning/cost.py`: latency, memory and power on the host it runs on.
 * `notebooks/kaggle_planning/`: Kaggle notebooks (regenerate with `python notebooks/build_planning_notebooks.py`).
+* `notebooks/colab_planning/`: Google Colab versions of notebooks 04, 05, 07 and 08 (add `--colab`). They use one T4, keep results on Google Drive and continue after a disconnect.
 * `tests/test_planning.py`: offline tests, `python -m pytest tests/test_planning.py`.
 
 ---

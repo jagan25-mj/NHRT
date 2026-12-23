@@ -2,7 +2,7 @@
 
 Latency does not depend on the trained weights, only on the number of halting steps, so this script times one
 reasoning step and the summary multiplies it by the halting steps measured in the training runs.
-The numbers describe the Kaggle host. They are not measurements of a robot or an edge board.
+The numbers describe the cloud host it ran on (Kaggle or Colab). They are not measurements of a robot or an edge board.
 """
 from __future__ import annotations
 

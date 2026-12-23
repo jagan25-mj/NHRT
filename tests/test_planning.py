@@ -87,6 +87,18 @@ def test_training_end_to_end(data_dir, tmp_path, extra):
     assert json.load(open(tmp_path / "t" / "results.json"))["finetuned"]["ood"]["random"]["n"] == 20
 
 
+def test_interrupted_run_continues(data_dir, tmp_path):
+    base = ["--run_name", "t", "--random_base", "--arch", TINY, "--dtype", "float32", "--cpu", "--rank", "2",
+            "--batch_size", "4", "--eval_every", "2", "--n_train", "24", "--n_val", "6", "--n_test", "20",
+            "--generated_only", "--data_dir", data_dir, "--out_dir", str(tmp_path), "--resume", "--save_minutes", "0"]
+    first = R.run(R.parse_args(base + ["--max_steps", "3"]))["training"]
+    second = R.run(R.parse_args(base + ["--max_steps", "6"]))["training"]
+    assert (first["steps"], first["sessions"], second["steps"], second["sessions"]) == (3, 1, 6, 2)
+    assert [c["step"] for c in second["curve"]] == [2, 3, 4, 6] and second["hours"] > first["hours"]
+    again = R.run(R.parse_args(base + ["--max_steps", "6"]))["training"]  # stopped during the final test: no more training
+    assert again["steps"] == 6 and len(again["curve"]) == 4
+
+
 def test_merged_adapter_matches(data_dir):
     torch.manual_seed(0)
     from lora_hrm import ALL_TARGETS, ARCH_DEFAULTS, configure_trainable
