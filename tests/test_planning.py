@@ -75,7 +75,8 @@ def test_benchmark_maps_are_split_by_source(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("extra", [["--mode", "lora", "--rank", "2"], ["--mode", "full", "--labels", "single",
-                                   "--halt_target", "exact"], ["--model", "unet"], ["--model", "vin"]])
+                                   "--halt_target", "exact"], ["--model", "unet"], ["--model", "vin"],
+                                  ["--mode", "lora", "--rank", "2", "--ema", "0.9", "--resume"]])
 def test_training_end_to_end(data_dir, tmp_path, extra):
     args = R.parse_args(["--run_name", "t", "--random_base", "--arch", TINY, "--dtype", "float32", "--cpu",
                          "--batch_size", "4", "--max_steps", "4", "--eval_every", "2", "--log_every", "2",
@@ -97,6 +98,18 @@ def test_interrupted_run_continues(data_dir, tmp_path):
     assert [c["step"] for c in second["curve"]] == [2, 3, 4, 6] and second["hours"] > first["hours"]
     again = R.run(R.parse_args(base + ["--max_steps", "6"]))["training"]  # stopped during the final test: no more training
     assert again["steps"] == 6 and len(again["curve"]) == 4
+
+
+def test_weight_average():
+    p = torch.nn.Parameter(torch.zeros(3))
+    avg = R.Average([p], 0.5)
+    with torch.no_grad():
+        p += 1
+    avg.update(100)
+    avg.swap()
+    assert torch.allclose(p, torch.full((3,), 0.5)) and torch.allclose(avg.mean[0], torch.ones(3))
+    avg.swap()
+    assert torch.allclose(p, torch.ones(3))
 
 
 def test_merged_adapter_matches(data_dir):

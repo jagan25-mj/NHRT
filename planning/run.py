@@ -263,6 +263,28 @@ def trainable_state(model: nn.Module) -> Dict[str, torch.Tensor]:
     return {k: v.detach().cpu().clone() for k, v in model.state_dict().items() if k in keep or k not in frozen}
 
 
+class Average:
+    """Exponential moving average of the trainable weights. Validation, checkpoints and tests use the average."""
+
+    def __init__(self, params, decay: float):
+        self.params, self.decay = params, decay
+        self.mean = [p.detach().clone() for p in params]
+
+    @torch.no_grad()
+    def update(self, step: int):
+        decay = min(self.decay, (1 + step) / (10 + step))  # a short memory at the start
+        for m, p in zip(self.mean, self.params):
+            m.lerp_(p.detach(), 1 - decay)
+
+    @torch.no_grad()
+    def swap(self):
+        """Exchange the live weights and the average. Call it twice to go back."""
+        for m, p in zip(self.mean, self.params):
+            live = p.detach().clone()
+            p.copy_(m)
+            m.copy_(live)
+
+
 def save_state(path: str, **state):
     """Write the training state in one step, so an interrupted session never leaves a half-written file."""
     torch.save(state, path + ".tmp")
@@ -326,6 +348,7 @@ def run(args) -> dict:
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=args.weight_decay, betas=(0.9, 0.95))
     scaler = torch.amp.GradScaler(device, init_scale=2.0 ** 12, enabled=args.dtype == "float16" and args.model == "hrm")
+    average = Average(params, args.ema) if args.ema else None
     stream = Batches(train, args.labels, args.batch_size, device, args.seed, not args.no_augment)
     budget = args.train_hours * 3600
     if device == "cuda":
@@ -341,6 +364,8 @@ def run(args) -> dict:
         _, unexpected = model.load_state_dict(old["model"], strict=False)
         assert not unexpected, unexpected
         opt.load_state_dict(old["opt"]); scaler.load_state_dict(old["scaler"])
+        if average:
+            average.mean = [m.to(device) for m in old["average"]]
         stream.gen.set_state(old["gen"]); stream.order = old["order"].to(device)
         step, spent, sessions = old["step"], old["spent"], old["sessions"] + 1
         curve, best = old["curve"], tuple(old["best"])
@@ -353,19 +378,23 @@ def run(args) -> dict:
         done = progress >= 1.0
         if (done or (step and step % args.eval_every == 0)) and not (curve and curve[-1]["step"] == step):
             t0 = time.time()
+            if average:
+                average.swap()
             m = summarise(evaluate(model, val, device, args.eval_batch_size), val)
             curve.append(dict(step=step, hours=elapsed / 3600, **{k: v for k, v in m.items()}))
             score = (m["full_optimal"], m["full_verified"], m["full_iou"])
             if score > best:
                 best = score
                 torch.save(dict(step=step, state=trainable_state(model)), best_path)
+            if average:
+                average.swap()
             print(f"[val step {step}] {fmt(m)}", flush=True)
             model.train()
             eval_time += time.time() - t0
         if args.resume and (done or time.time() - saved_at > 60 * args.save_minutes):
             t0 = time.time()
             save_state(last_path, model=trainable_state(model), opt=opt.state_dict(), scaler=scaler.state_dict(),
-                       gen=stream.gen.get_state(), order=stream.order.cpu(), step=step, spent=elapsed,
+                       gen=stream.gen.get_state(), order=stream.order.cpu(), step=step, spent=elapsed, average=[m.cpu() for m in average.mean] if average else None,
                        sessions=sessions, curve=curve, best=list(best))
             saved_at = time.time()
             eval_time += saved_at - t0
@@ -392,6 +421,8 @@ def run(args) -> dict:
         torch.nn.utils.clip_grad_norm_(params, args.grad_clip)
         scaler.step(opt)
         scaler.update()
+        if average:
+            average.update(step)
         opt.zero_grad(set_to_none=True)
         log["loss"] += loss.item(); log["good"] += good.float().mean().item(); log["k"] += 1
         if step % args.log_every == 0:
@@ -443,6 +474,7 @@ def parse_args(argv=None):
     p.add_argument("--no_augment", action="store_true")
     p.add_argument("--train_hours", type=float, default=4.0)
     p.add_argument("--max_steps", type=int, default=10 ** 9)
+    p.add_argument("--ema", type=float, default=0.0, help="decay of the weight average used for evaluation; 0 = off")
     p.add_argument("--resume", action="store_true", help="save the training state regularly and continue from it if present")
     p.add_argument("--save_minutes", type=float, default=10.0, help="minutes between saved states with --resume")
     p.add_argument("--batch_size", type=int, default=32)

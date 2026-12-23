@@ -46,6 +46,8 @@ NOTEBOOKS = [
     dict(file="07_data", title="Data efficiency: 100 and 300 training maps per family", hours=5,
          queues=[[lora(16, 0, "--train_subset 100", "_n100")], [lora(16, 0, "--train_subset 300", "_n300")]]),
     dict(file="08_cost", title="Inference cost on the Kaggle host", hours=0.5, queues=None),
+    dict(file="09_average", title="LoRA and full fine-tuning with weight averaging, seed 0", hours=5,
+         queues=[[lora(16, 0, "--ema 0.999", "_ema")], [full(0, "--ema 0.999", "full_ema")]]),
 ]
 
 
