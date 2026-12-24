@@ -17,6 +17,7 @@ BRANCH = "claude/project-thread-kwcadm"  # falls back to main once this branch i
 H = 4.0  # training hours per HRM run
 LORA = "--model hrm --mode lora --lr 3e-4 --weight_decay 0.1"
 FULL = "--model hrm --mode full --lr 1e-4 --weight_decay 1.0"  # HRM's own maze recipe
+EXACT = "--halt_target exact"
 CONV = "--lr 1e-3 --weight_decay 0.01 --batch_size 64 --train_hours 0.6 --eval_every 1000 --log_every 200"
 
 
@@ -51,6 +52,17 @@ NOTEBOOKS = [
     dict(file="10_control", title="Full fine-tuning with LoRA's weight decay and learning rate, seed 0", hours=5,
          queues=[[full(0, "--weight_decay 0.1", "full_wd01")],
                  [full(0, "--weight_decay 0.1 --lr 3e-4", "full_wd01_lr3e4")]]),
+    # HRM's own halting target ("exact") did better in 05, so the main comparison is repeated with it.
+    dict(file="11_exact_seed1", title="Exact halting target: LoRA rank 16 and full fine-tuning, seed 1", hours=5,
+         queues=[[lora(16, 1, EXACT, "_exact")], [full(1, EXACT, "full_exact")]]),
+    dict(file="12_exact_seed2", title="Exact halting target: LoRA rank 16 and full fine-tuning, seed 2", hours=5,
+         queues=[[lora(16, 2, EXACT, "_exact")], [full(2, EXACT, "full_exact")]]),
+    dict(file="13_exact_seed0", title="Exact halting target: full fine-tuning with HRM's and LoRA's weight decay, seed 0", hours=5,
+         queues=[[full(0, EXACT, "full_exact")], [full(0, EXACT + " --weight_decay 0.1", "full_exact_wd01")]]),
+    dict(file="14_exact_rank", title="Exact halting target: LoRA rank 4 and rank 64", hours=5,
+         queues=[[lora(4, 0, EXACT, "_exact")], [lora(64, 0, EXACT, "_exact")]]),
+    dict(file="15_exact_data", title="Exact halting target: 100 and 300 training maps per family", hours=5,
+         queues=[[lora(16, 0, EXACT + " --train_subset 100", "_exact_n100")], [lora(16, 0, EXACT + " --train_subset 300", "_exact_n300")]]),
 ]
 
 
