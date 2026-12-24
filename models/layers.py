@@ -17,6 +17,12 @@ except ImportError:
             k = k.transpose(1, 2)
             v = v.transpose(1, 2)
             
+            # float16 / float32: PyTorch's fused kernels work on Turing and do not store the L x L attention
+            # matrix, which 900-cell maps need. bfloat16 keeps the manual path below (used by the Sudoku runs).
+            if q.dtype != torch.bfloat16:
+                out = F.scaled_dot_product_attention(q, k, v, is_causal=causal)
+                return out.transpose(1, 2).contiguous()
+
             # Cast to float32 to avoid bfloat16 cuBLAS bugs on Turing (T4)
             orig_dtype = q.dtype
             q = q.to(torch.float32)
